@@ -1,0 +1,488 @@
+"""Звіт у PDF: сторінка з картою і даними народження, далі таблиці планет, домів і аспектів.
+
+PDF формує браузер (Microsoft Edge або Google Chrome) у прихованому режимі: він точно відтворює
+малюнок карти. Edge є на кожному комп'ютері з Windows 10/11, тож додаткових програм не потрібно.
+"""
+import html
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import natal_core as nc
+import elements_view
+import synastry_view
+import texts_synastry
+import texts_access
+import texts_minor
+import emblems
+import glyphs
+import portrait
+import transits
+import cards
+import why as W
+
+BROWSER_CANDIDATES = [
+    r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+    r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+    r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+]
+BROWSER_COMMANDS = ["msedge", "chrome", "google-chrome", "chromium", "chromium-browser"]
+
+
+class PdfError(RuntimeError):
+    pass
+
+
+def find_browsers():
+    """Усі знайдені браузери, придатні для PDF. Власний шлях можна задати змінною NATAL_BROWSER."""
+    custom = os.environ.get("NATAL_BROWSER")
+    if custom:
+        return [custom] if os.path.exists(custom) else []
+    found = []
+    for candidate in BROWSER_CANDIDATES:
+        path = os.path.expandvars(candidate)
+        if os.path.exists(path) and path not in found:
+            found.append(path)
+    for command in BROWSER_COMMANDS:
+        path = shutil.which(command)
+        if path and path not in found:
+            found.append(path)
+    return found
+
+
+def find_browser():
+    """Перший придатний браузер (або None)."""
+    browsers = find_browsers()
+    return browsers[0] if browsers else None
+
+
+def _table(title, rows):
+    if not rows:
+        return f"<h2>{html.escape(title)}</h2><p class='muted'>Немає даних.</p>"
+    head = "".join(f"<th>{html.escape(str(k))}</th>" for k in rows[0])
+    body = "".join("<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in r.values()) + "</tr>" for r in rows)
+    return f"<h2>{html.escape(title)}</h2><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _fit_svg(svg: str) -> str:
+    """Прибирає жорсткі розміри з кореневого тега <svg>, щоб карта розтягувалась на ширину сторінки."""
+    match = re.search(r"<svg\b[^>]*>", svg)
+    if not match:
+        return svg
+    tag = match.group(0)
+    width = re.search(r'\swidth="([\d.]+)', tag)
+    height = re.search(r'\sheight="([\d.]+)', tag)
+    new_tag = re.sub(r'\s(width|height)="[^"]*"', "", tag)
+    if "viewBox" not in new_tag and width and height:
+        new_tag = new_tag[:-1] + f' viewBox="0 0 {width.group(1)} {height.group(1)}">'
+    return svg[:match.start()] + new_tag + svg[match.end():]
+
+
+CSS = """
+@page { size: A4; margin: 12mm; }
+* { box-sizing: border-box; }
+body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2430; font-size: 10.5pt; margin: 0; }
+h1 { font-size: 20pt; margin: 0 0 2mm; }
+h2 { font-size: 12.5pt; margin: 6mm 0 2mm; border-bottom: 1px solid #c9ced8; padding-bottom: 1mm; }
+.facts { width: 100%; border-collapse: collapse; margin: 3mm 0 4mm; }
+.facts td { padding: 1.2mm 2mm; border: none; vertical-align: top; }
+.facts td:first-child { color: #5b6272; width: 48mm; }
+.chart { width: 100%; text-align: center; }
+.chart svg { width: 100%; height: auto; max-height: 200mm; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 1.3mm 2mm; border-bottom: 1px solid #e3e6ec; }
+th { background: #f1f3f7; font-weight: 600; }
+.columns { display: flex; gap: 8mm; align-items: flex-start; }
+.columns > div { flex: 1; }
+.page-break { break-before: page; }
+.note { background: #f6f7fa; border-left: 3px solid #8a93a6; padding: 2mm 3mm; margin: 2mm 0; font-size: 9.5pt; }
+.muted, footer { color: #7a8192; font-size: 8.5pt; }
+footer { margin-top: 3mm; break-before: avoid; page-break-before: avoid; }
+tr { break-inside: avoid; }
+p.item { margin: 0 0 2.5mm; line-height: 1.4; break-inside: avoid; }
+.item-wrap, section.sec, div.timeline { position: relative; }
+.pdf-anchor { position: absolute; left: 0; top: 12mm; width: 1px; height: 1px; }   /* = поле @page, див. _anchor */
+a.nc-link { color: #8a3f16; text-decoration: underline; }
+p.why { margin: 0 0 2.5mm; font-size: 7.5pt; line-height: 1.35; color: #7a8192; }   /* перехід до пункту в цьому ж PDF */
+p.locked { margin: 0 0 2.5mm; padding: 2.5mm 3.5mm; line-height: 1.4; border: 1px dashed #cdbfe6;
+  background: #f8f5fc; border-radius: 3mm; break-inside: avoid; }
+h2 { break-after: avoid; }
+/* більші відступи між розділами; назва розділу не відривається від першого пункту (25.11.2026) */
+section.sec { margin-top: 9mm; }
+section.sec:first-of-type { margin-top: 3mm; }
+.keep { break-inside: avoid; page-break-inside: avoid; }
+.item-wrap { break-inside: avoid; }
+/* довгий пункт може переходити на наступну сторінку (інакше він цілим переїжджав і лишав півсторінки
+   порожньою); від розриву посеред кількох рядків рятують orphans/widows, назва розділу не відривається
+   завдяки break-after: avoid (26.11.2026) */
+.item-wrap.long, .item-wrap.long p.item { break-inside: auto; }
+p.item { orphans: 3; widows: 3; }
+.sec-head { break-after: avoid; page-break-after: avoid; }
+.sec-head + .item-wrap.long p.item { orphans: 5; }
+.item-wrap.long p.item:first-child:has(+ p.meaning) { break-inside: avoid; break-after: avoid; }
+p.item:has(+ p.meaning) { break-after: avoid; break-inside: avoid; }   /* рядок дат транзиту — разом із текстом */
+section.sec h2 { margin-top: 0; }
+p.item.strong b { display: block; font-size: 12.5pt; margin: 3mm 0 1mm; }
+i.image { color: #6a5d8f; }
+.portrait { break-inside: avoid; }
+.glyph { font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif; color: #8a3f16; font-weight: 400; }
+p.item.meaning { margin-top: -1.2mm; }
+.image-pic { vertical-align: middle; margin-right: 2mm; background: #f6f2fb; border-radius: 50%; padding: 1mm; }
+.timeline { break-inside: avoid; margin: 2mm 0 4mm; }
+.timeline svg { width: 100%; height: auto; }
+.tl-title { font-weight: 600; margin: 2mm 0 1mm; }
+.steps { margin: 0 0 2.5mm; font-size: 10pt; } .steps ul { margin: .8mm 0 0 5mm; padding: 0; }
+.steps > b { display: block; break-after: avoid; page-break-after: avoid; }   /* назва — разом із першою порадою */
+.steps li { margin: 0 0 1mm; line-height: 1.38; break-inside: avoid; }
+.balance-pdf { break-inside: avoid; font-size: 9pt; zoom: .8; }
+/* таблиці планет і домів щільніші, щоб стати під колесо на першій сторінці (26.11.2026) */
+.columns h2 { margin-top: 3mm; }
+.columns td, .columns th { padding: .75mm 1.6mm; font-size: 9.5pt; }
+""" + elements_view.ELEMENTS_CSS_STATIC + synastry_view.SYNASTRY_CSS_STATIC
+
+
+LONG_ITEM = 700   # символів: довший пункт у PDF може розриватися між сторінками
+
+
+def _reading_html(reading) -> str:
+    """Розділ «Тлумачення» (reading — результат interpret.build_reading)."""
+    if not reading:
+        return ""
+    e = html.escape
+    parts = ['<div class="page-break"></div>', "<h1>Тлумачення</h1>", f"<p class='muted'>{e(reading['summary'])}</p>"]
+    if reading.get("portrait"):
+        parts.append(f'<div class="portrait">{portrait.portrait_html(reading["portrait"])}</div>')
+    parts.append(_sections_html(reading["sections"]))
+    if reading.get("free"):               # безкоштовна версія: наприкінці — що є в повному звіті
+        parts.append(f"<h2>{e(texts_access.FREE_PDF_TITLE)}</h2><p class='locked'>{e(texts_access.FREE_PDF_TEXT)}</p>")
+        parts += [f"<p class='locked'><b>{e(head)}.</b> {e(text)}</p>"
+                  for head, text in texts_access.LOCK_TAB.values()]
+    parts.append(f"<p class='muted'>{e(reading['disclaimer'])}</p>")
+    return "\n".join(parts)
+
+
+def _anchor(anchor_id):
+    """Ціль внутрішнього переходу PDF. Chrome ставить ціль без верхнього поля сторінки (12 мм у @page): перехід
+    приходив на 12 мм вище, у кінець попереднього пункту. Тому мітка стоїть на PAGE_MARGIN нижче початку блоку —
+    перехід приходить точно на його заголовок (перевірено на сторінках PDF, 06.12.2026)."""
+    return f"<span class='pdf-anchor' id='{anchor_id}'></span>"
+
+
+def _sections_html(sections) -> str:
+    """Розділи тлумачення для PDF. Назва розділу (і вступ) склеєна з першим блоком у div.keep, який не
+    розривається між сторінками: назва ніколи не лишається внизу аркуша окремо від тексту (25.11.2026)."""
+    e = html.escape
+    parts = []
+    for section in sections:
+        head = [f"<h2>{e(section['title'])}</h2>"]
+        sec_id = cards.step_anchor(section["title"])          # сюди ведуть посилання на крок
+        blocks = []
+        if section.get("locked"):         # безкоштовна версія: лише опис того, що в повному звіті
+            blocks += [f"<p class='locked'><b>{e(i['title'])}.</b> {e(i['text'])}</p>" for i in section["items"]]
+        else:
+            if section["intro"]:
+                head.append(f"<p class='muted'>{e(section['intro'])}</p>")
+            balance = ""
+            if section.get("balance"):        # «Баланс стихій»: ті самі картки, що в застосунку, але без руху;
+                # у PDF — після пунктів: великі картки на початку переїжджали на нову сторінку й лишали півсторінки порожньою
+                balance = f'<div class="balance-pdf">{elements_view.elements_html(section["balance"], animated=False)}</div>'
+            if section.get("view"):           # «Сумісність»: ті самі малюнки, що в застосунку, без руху
+                blocks.append(f'<div class="balance-pdf">{synastry_view.render(section["view"], animated=False)}</div>')
+            for item in section["items"]:
+                title = f"<b>{glyphs.decorate_html(item['title'])}.</b> " if item["title"] else ""
+                image = ""
+                if item.get("image"):
+                    picture = emblems.img(emblems.picture_for(item["image"]), 22, "image-pic")
+                    image = f"<br><i class='image'>{picture}Образ: {e(item['image'])}</i>"
+                level = f" {item['level']}" if item.get("level") else ""   # помітність дому
+                if item.get("position") and item.get("meaning"):     # транзит: положення й тлумачення окремо
+                    texts = item.get("meaning_parts") or [item["meaning"]]
+                    body = "</p><p class='item meaning'>".join(e(x) for x in [item["position"], *texts])
+                elif item.get("paragraphs"):                          # «Головне» (27.11.2026): кілька абзаців
+                    modes = item.get("para_modes") or [""] * len(item["paragraphs"])     # PDF завжди повний
+                    body = "</p><p class='item meaning'>".join(e(p) for p, m in zip(item["paragraphs"], modes)
+                                                               if m != "short")
+                else:
+                    body = e(item["text"])
+                steps = ""
+                if item.get("steps"):                                 # «Що можна зробити:» — окремим блоком
+                    steps = ("<div class='steps'><b>Що можна зробити:</b><ul>"
+                             + "".join(f"<li><b>{e(k)}:</b> {e(v)}</li>" for k, v in item["steps"]) + "</ul></div>")
+                long = " long" if len(item.get("text") or "") + len(item.get("meaning") or "") > LONG_ITEM else ""
+                body = cards.links_html(body, item.get("links"), pdf=True)      # «у кроці «…»» — перехід у PDF
+                if item.get("why"):                     # «Чому так?» — у PDF одним дрібним рядком після порад
+                    steps += f"<p class='why'><b>{e(W.PDF_TITLE)}</b> {e('; '.join(item['why']))}.</p>"
+                anchor = _anchor(cards.anchor(item["key"])) if item.get("key") else ""
+                blocks.append(f"<div class='item-wrap{long}'>{anchor}<p class='item{level}'>{title}{body}{image}</p>"
+                              f"{steps}</div>")
+            if balance:
+                blocks.append(balance)
+            if section.get("locked_more"):
+                blocks.append(f"<p class='locked'>{e(section['locked_more'])}</p>")
+        first, rest = blocks[:1], blocks[1:]
+        if first and "item-wrap long" in first[0]:
+            # довгий перший пункт не склеюємо з назвою в нерозривний блок (він переїхав би цілим),
+            # а назву тримаємо біля його перших рядків через break-after: avoid
+            parts.append(f'<section class="sec">{_anchor(sec_id)}<div class="sec-head">' + "".join(head) + "</div>"
+                         + "".join(blocks) + "</section>")
+        else:
+            parts.append(f'<section class="sec">{_anchor(sec_id)}<div class="keep">' + "".join(head + first) + "</div>"
+                         + "".join(rest) + "</section>")
+        if section.get("minor"):           # «Квінтилі й напівсекстилі» — окремим підрозділом після основних
+            parts.append(_sections_html([section["minor"]]))
+    return "\n".join(parts)
+
+
+def _transits_html(tr) -> str:
+    """Розділ «Транзити» (tr — результат transits.transits_reading)."""
+    if not tr:
+        return ""
+    e = html.escape
+    parts = ['<div class="page-break"></div>', f"<h1>Транзити на {e(tr['date_text'])}</h1>",
+             f"<p class='muted'>{e(tr['summary'])}</p>"]
+    if tr.get("svg"):
+        parts.append(f'<div class="chart">{_fit_svg(tr["svg"])}</div>')
+        parts.append(f"<p class='muted'>Внутрішнє коло — карта народження, зовнішнє — небо на "
+                     f"{e(tr['date_text'])}.</p>")
+    timeline = tr.get("timeline") or {}
+    if timeline.get("slow") or timeline.get("mars"):
+        # назва й підпис — в одному нерозривному блоці з першим графіком, щоб не лишались унизу сторінки самі
+        head = ("<h2>Рік на графіку</h2><p class='muted'>Смуга — коли транзит діє, кружечок — день точного "
+                "аспекту, пунктир — обрана дата.</p>")
+        for label, key in (("Юпітер, Сатурн, Уран, Нептун, Плутон", "slow"), ("Марс", "mars")):
+            if timeline.get(key):
+                parts.append(f"<div class='timeline'>{_anchor(cards.anchor('timeline:' + key))}{head}"
+                             f"<p class='tl-title'>{e(label)}</p>{timeline[key]}</div>")
+                head = ""
+    parts.append(_sections_html(_shorter_transits(tr["sections"], tr.get("date"))))
+    return "\n".join(parts)
+
+
+MARS_PDF_DAYS = 92          # у PDF — транзити Марса, що починаються в найближчі 3 місяці
+REPEAT_NOTE = "Тлумачення цього транзиту — вище, у розділі «Небо на обрану дату»."
+MARS_MORE = ("Ще {n} Марса до {last} — на графіку «Марс» вище й у застосунку "
+             "(крок «Транзити»).")
+
+
+def _shorter_transits(sections, day):
+    """Коротша версія транзитів для PDF (26.11.2026, рішення користувачки; у застосунку все без змін):
+    1) у «Найближчих 12 місяцях» пара, вже розтлумачена в «Небі на обрану дату», — лише рядок дат і посилання;
+    2) Марс — лише транзити, що починаються в найближчі MARS_PDF_DAYS днів, решта — одним рядком."""
+    import datetime as _dt
+    today = {(i.get("planet"), i.get("point"), i.get("aspect")) for s in sections for i in s["items"]
+             if "orb" in i and "period" not in i}
+    out = []
+    for section in sections:
+        items = section["items"]
+        if not items or not all(i.get("period") for i in items):
+            out.append(section)
+            continue
+        new = []
+        if all(i.get("planet") == "Mars" for i in items) and day:
+            limit = _dt.datetime.combine(day, _dt.time(), _dt.timezone.utc) + _dt.timedelta(days=MARS_PDF_DAYS)
+            # start / end = None: період почався до розрахованого часу чи закінчиться після нього
+            kept = [i for i in items if i["period"]["start"] is None or i["period"]["start"] < limit]
+            rest = [i for i in items if i not in kept]
+            new = kept
+            if rest:
+                last = max(i["period"]["end"] or i["period"]["exacts"][-1][0] for i in rest)
+                new = kept + [{"title": "", "text": MARS_MORE.format(n=transits.count_word(len(rest), "транзит", "транзити", "транзитів"),last=transits.fmt_day(last)),
+                               "links": [{"text": "«Марс»", "step": section["title"], "key": "timeline:mars"}]}]
+        else:
+            for i in items:
+                if (i.get("planet"), i.get("point"), i.get("aspect")) in today and i.get("position"):
+                    i = dict(i, meaning=REPEAT_NOTE, meaning_parts=None, text=f"{i['position']} {REPEAT_NOTE}",
+                             links=[transits.today_link(i["planet"], i["point"], i["aspect"])])
+                new.append(i)
+        out.append(dict(section, items=new))
+    return out
+
+
+def _solar_html(sr) -> str:
+    """Розділ «Соляр» (sr — результат solar.solar_reading)."""
+    if not sr:
+        return ""
+    e = html.escape
+    parts = ['<div class="page-break"></div>', f"<h1>{e(sr['title'])}</h1>",
+             f"<p><b>Діє {e(sr['period_text'])}.</b> {e(sr['moment_text'])}</p>",
+             f"<p class='muted'>{e(sr['summary'])}</p>"]
+    if sr.get("svg"):
+        parts.append(f'<div class="chart">{_fit_svg(sr["svg"])}</div>')
+        parts.append(f"<p class='muted'>Коло соляра: доми — для міста {e(sr['place'])}.</p>")
+    parts.append(_sections_html(sr["sections"]))
+    return "\n".join(parts)
+
+
+def _progressions_html(pr) -> str:
+    """«Прогресії» (07.12.2026, pr — результат progressions.progressions_reading): вступ, подвійне коло й розділи."""
+    if not pr:
+        return ""
+    import texts_progressions as TPR
+    e = html.escape
+    parts = ['<div class="page-break"></div>', f"<h1>{e(pr['title'])}</h1>", f"<p>{e(pr['intro'])}</p>",
+             f"<p class='muted'>{e(pr['accuracy'])}</p>"]
+    if pr.get("svg"):
+        parts.append(f'<div class="chart">{_fit_svg(pr["svg"])}</div>')
+        parts.append(f"<p class='muted'>{e(TPR.WHEEL_NOTE.format(date=pr['date_text']))}</p>")
+    parts.append(_sections_html(pr["sections"]))
+    return "\n".join(parts)
+
+
+def _year_html(yr) -> str:
+    """«Рік по місяцях» (06.12.2026): як «Повністю»; минулий місяць — лише головне. Безкоштовна версія — дати й
+    назви подій по місяцях, поточний місяць як зразок і картка повного звіту."""
+    if not yr:
+        return ""
+    import texts_year as TY
+    e = html.escape
+    parts = ['<div class="page-break"></div>', f"<h1>{e(yr['title'])}</h1>",
+             f"<p><b>{e(TY.PERIOD.format(period=yr['period_text']))}</b> {e(TY.INTRO)}</p>"]
+    if yr.get("free"):
+        if yr.get("sample"):
+            parts.append(f"<p class='muted'>{e(TY.FREE_SAMPLE)}</p>")
+            parts.append(_sections_html([{"title": yr["sample"]["title"], "intro": "", "items": [
+                {**yr["sample"], "title": ""}]}]))
+        parts.append(f"<p class='locked'><b>{e(yr['lock'][0])}.</b> {e(yr['lock'][1])}</p>")
+        for m in yr["months"]:
+            events = "; ".join(m["events"]) or TY.NO_EVENTS
+            parts.append(f"<p class='item'><b>{e(m['title'])}.</b> {glyphs.decorate_html(e(events))}</p>")
+        return "\n".join(parts)
+    sections = []
+    for m in yr["months"]:
+        item = {**m, "title": ""}
+        if m["past"]:                       # минулий місяць — лише головне
+            item = {**item, "paragraphs": m["paragraphs"][:1], "para_modes": [""], "steps": [],
+                    "why": [], "text": m["paragraphs"][0] if m["paragraphs"] else ""}
+        title = m["title"] + (f" ({TY.PDF_PAST})" if m["past"] else "")
+        sections.append({"title": title, "intro": "", "items": [item]})
+    parts.append(_sections_html(sections))
+    return "\n".join(parts)
+
+
+def _synastry_html(syn) -> str:
+    """Розділ «Сумісність» (syn — результат synastry.synastry_reading)."""
+    if not syn:
+        return ""
+    e = html.escape
+    parts = ['<div class="page-break"></div>', f"<h1>{e(syn['title'])}</h1>", f"<p class='muted'>{e(syn['summary'])}</p>"]
+    if syn.get("svg"):
+        parts.append(f'<div class="chart">{_fit_svg(syn["svg"])}</div>')
+        parts.append(f"<p class='muted'>Внутрішнє коло — ваша карта, зовнішнє — карта: {e(syn['other'])}.</p>")
+    has_comp = syn.get("composite") is not None
+    parts.append(_sections_html(syn["sections"][:-1] if has_comp else syn["sections"]))
+    if has_comp:                          # композит — зі своїм колом перед текстом
+        if syn.get("composite_svg"):
+            parts.append(f'<div class="chart">{_fit_svg(syn["composite_svg"])}</div>')
+            parts.append(f"<p class='muted'>{e(syn.get('composite_note', texts_synastry.COMPOSITE_WHEEL_NOTE))}</p>")
+        parts.append(_sections_html(syn["sections"][-1:]))
+    return "\n".join(parts)
+
+
+def build_report_html(subject, aspects, svg, meta, major_only=True, reading=None, transits=None, solar=None,
+                      synastry=None, year=None, progressions=None) -> str:
+    """meta: name, date_text, time_text, place, coords, tz_label, offset_text, house_system, notes (список рядків)."""
+    e = html.escape
+    facts = [
+        ("Дата народження", meta["date_text"]), ("Місцевий час", meta["time_text"]),
+        ("Місце", meta["place"]), ("Координати", meta["coords"]),
+        ("Часовий пояс", f'{meta["tz_label"]} ({meta["offset_text"]})'),
+        ("Система домів", meta["house_system"]),
+    ]
+    facts_html = "".join(f"<tr><td>{e(k)}</td><td>{e(str(v))}</td></tr>" for k, v in facts)
+    import notime
+    import texts_notime as TN
+    info = notime.of(subject)             # час народження невідомий (notime.py): без домів, орбіси — межами
+    notes = list(meta.get("notes") or []) + ([notime.banner(info)] if info else [])
+    notes_html = "".join(f"<div class='note'>{e(n)}</div>" for n in notes)
+    houses_html = (f"<h2>Куспіди домів</h2><p class='muted'>{e(TN.NO_HOUSES_TABLE)}</p>" if info
+                   else _table("Куспіди домів", nc.houses_table(subject)))
+    aspects_title = "Аспекти (основні)" if major_only else "Аспекти (усі)"
+    return fix_links(f"""<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><title>Натальна карта: {e(meta["name"])}</title>
+<style>{CSS}</style></head><body>
+<h1>Натальна карта: {e(meta["name"])}</h1>
+<table class="facts">{facts_html}</table>
+{notes_html}
+<div class="chart">{_fit_svg(svg)}</div>
+<div class="columns">
+  <div>{_table("Планети й точки", nc.planets_table(subject))}</div>
+  <div>{houses_html}</div>
+</div>
+{_table(aspects_title, nc.aspects_table(aspects, major_only, ranges=info and info["ranges"]))}
+{_table(texts_minor.TABLE_TITLE, nc.minor_table(subject))}
+{_reading_html(reading)}
+{_transits_html(transits)}
+{_solar_html(solar)}
+{_year_html(year)}
+{_progressions_html(progressions)}
+{_synastry_html(synastry)}
+<footer>Розрахунок: Swiss Ephemeris (через Kerykeion). Тропічний зодіак, геоцентричні положення.</footer>
+</body></html>""")
+
+
+def fix_links(page):
+    """Посилання PDF на пункт, якого в цьому звіті немає (напр. безкоштовна версія), веде на його розділ;
+    немає й розділу — лишається звичайним текстом."""
+    ids = set(re.findall(r"""\bid=['"]([^'"]+)['"]""", page))
+
+    def one(m):
+        target, fallback, inner = m.group(1), m.group(2), m.group(3)
+        if target in ids:
+            return f'<a class="nc-link" href="#{target}">{inner}</a>'
+        if fallback in ids:
+            return f'<a class="nc-link" href="#{fallback}">{inner}</a>'
+        return inner
+    return re.sub(r'<a class="nc-link" href="#([^"]+)" data-fallback="#([^"]+)">(.*?)</a>', one, page, flags=re.S)
+
+
+def html_to_pdf(html_text: str, timeout: int = 90) -> bytes:
+    """Перетворює HTML на PDF через Edge/Chrome у прихованому режимі."""
+    browsers = find_browsers()
+    if not browsers:
+        raise PdfError("Не знайдено Microsoft Edge чи Google Chrome: вони потрібні, щоб сформувати PDF. "
+                       "Завантажте карту як SVG або встановіть один із цих браузерів.")
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="natal_pdf_", ignore_cleanup_errors=True) as tmp:
+        src = Path(tmp) / "report.html"
+        src.write_text(html_text, encoding="utf-8")
+        attempt = 0
+        # Пробуємо кожен браузер у новому й старому прихованому режимі: на різних комп'ютерах спрацьовує різне.
+        for browser in browsers:
+            for mode in ("--headless=new", "--headless"):
+                attempt += 1
+                out, profile = Path(tmp) / f"report{attempt}.pdf", Path(tmp) / f"profile{attempt}"
+                command = [browser, mode, "--disable-gpu", "--no-first-run", "--disable-extensions",
+                           "--no-pdf-header-footer", f"--user-data-dir={profile}",
+                           f"--print-to-pdf={out}", src.as_uri()]
+                label = f"{Path(browser).stem} {mode}"
+                try:
+                    done = subprocess.run(command, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                except subprocess.TimeoutExpired:
+                    problems.append(f"{label}: не встиг за {timeout} с")
+                    continue
+                except OSError as exc:
+                    problems.append(f"{label}: не запустився ({exc})")
+                    continue
+                if out.exists() and out.stat().st_size > 0:
+                    return out.read_bytes()
+                tail = " ".join((done.stderr or b"").decode("utf-8", "replace").split())[-200:]
+                problems.append(f"{label}: код завершення {done.returncode}. {tail}".strip())
+    raise PdfError("Браузер не створив PDF. Подробиці: " + " | ".join(problems))
+
+
+def build_pdf(subject, aspects, svg, meta, major_only=True, reading=None, transits=None, solar=None,
+              synastry=None, year=None, progressions=None) -> bytes:   # year, progressions — останніми: app.py
+    return html_to_pdf(build_report_html(subject, aspects, svg, meta, major_only, reading, transits, solar, synastry,
+                                         year, progressions))                        # передає попередні позиційно
+
+
+def safe_filename(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\s]+', "_", (name or "").strip()).strip("_.")
+    return f"natal_{cleaned or 'chart'}.pdf"

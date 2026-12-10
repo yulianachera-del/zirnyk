@@ -1,0 +1,8 @@
+kerykeion==6.1.0
+geonamescache==3.0.2
+timezonefinder==9.2.0
+streamlit>=1.50
+tzdata
+# для контрольних тестів
+ephem
+pytest

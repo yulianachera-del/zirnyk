@@ -1,0 +1,21 @@
+# Службові файли Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Особисте й робоче — не публікується
+CLAUDE.md
+.claude/
+tests/
+ЧИТАЙ_МЕНЕ.md
+
+# Дані користувачів (на випадок, якщо колись опиняться в папці)
+history.json
+settings.json
+calcs.json
+favorites.json
+*.pdf
+.streamlit/secrets.toml
+Запустити тести.bat

@@ -1,0 +1,36 @@
+# Оформлення застосунку: «Маршрут + Обсерваторія» (24.11.2026). Дві теми: темна — графіт і бурштин,
+# світла — теплий папір і теракота. Перемикач «Тема» вгорі сторінки.
+# Шрифти підвантажуються з Google Fonts; без інтернету застосунок працює зі стандартним шрифтом.
+[theme]
+baseRadius = "0.6rem"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+headingFont = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+
+# Світла: теплий папір, теракотовий акцент
+[theme.light]
+primaryColor = "#8a3f16"
+backgroundColor = "#f3ede2"
+secondaryBackgroundColor = "#ebe3d4"
+textColor = "#2a2420"
+borderColor = "#d6c9b2"
+linkColor = "#8a3f16"
+
+[theme.light.sidebar]
+backgroundColor = "#ebe3d4"
+
+# Темна: графіт обсерваторії (світліший з 25.11.2026), бурштиновий акцент, м'який світлий текст
+[theme.dark]
+primaryColor = "#f0b955"
+backgroundColor = "#161b22"
+secondaryBackgroundColor = "#1f252e"
+textColor = "#dfe3e8"
+borderColor = "#303845"
+linkColor = "#f0b955"
+
+[theme.dark.sidebar]
+backgroundColor = "#12161c"
+
+[client]
+# Без англійської кнопки «Deploy» і меню розробника (оновити сторінку — F5)
+toolbarMode = "minimal"
