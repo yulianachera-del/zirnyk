@@ -1,0 +1,11 @@
+.git
+__pycache__
+*.pyc
+.pytest_cache
+.claude
+tests
+CLAUDE.md
+ЧИТАЙ_МЕНЕ.md
+*.bat
+*.pdf
+.streamlit/secrets.toml

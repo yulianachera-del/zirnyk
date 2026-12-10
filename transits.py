@@ -149,13 +149,15 @@ def mark_edges(periods, start, end):
 def periods_around(subject, day):
     key = (subject.iso_formatted_utc_datetime, subject.lat, subject.lng, subject.houses_system_identifier, day,
            notime.no_time(subject))
-    if key not in _cache:
+    hit = _cache.get(key)       # одним зверненням: на сервері інший відвідувач може саме очистити кеш
+    if hit is None:
         start = datetime(day.year, day.month, day.day) - timedelta(days=LOOKBACK_DAYS)
         end = datetime(day.year, day.month, day.day) + timedelta(days=AHEAD_DAYS + 1)
+        hit = mark_edges(group_passes(transit_events(subject, start, end)), start, end)
         if len(_cache) > 8:
             _cache.clear()
-        _cache[key] = mark_edges(group_passes(transit_events(subject, start, end)), start, end)
-    return _cache[key]
+        _cache[key] = hit
+    return hit
 
 
 def memory_for(subject):

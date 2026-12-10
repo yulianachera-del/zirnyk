@@ -60,15 +60,17 @@ def returns_for(subject, day, city=None):
     """Соляр, що діє на дату (останнє повернення Сонця до кінця цього дня), і момент наступного."""
     place = place_of(subject, city)
     key = (subject.iso_formatted_utc_datetime, subject.houses_system_identifier, place, day)
-    if key not in _cache:
+    hit = _cache.get(key)       # одним зверненням: на сервері інший відвідувач може саме очистити кеш
+    if hit is None:
         end_of_day = datetime(day.year, day.month, day.day, 23, 59, tzinfo=timezone.utc)
         current = solar_return(subject, end_of_day, place, backwards=True)
         start = datetime.fromisoformat(current.iso_formatted_utc_datetime)
         following = solar_return(subject, start + timedelta(days=2), place, backwards=False)
+        hit = (current, following)
         if len(_cache) > 8:
             _cache.clear()
-        _cache[key] = (current, following)
-    return _cache[key]
+        _cache[key] = hit
+    return hit
 
 
 def in_house(before, house):

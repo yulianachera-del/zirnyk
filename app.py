@@ -24,11 +24,14 @@ import live_reload
 import importlib  # noqa: E402
 import os  # noqa: E402
 # Спершу — свіжий сам live_reload (саме тут, а не в ньому: старий модуль у пам'яті не знає нових функцій).
-if getattr(live_reload, "__natal_loaded_mtime__", None) != os.path.getmtime(live_reload.__file__):
-    _mtime = os.path.getmtime(live_reload.__file__)
-    live_reload = importlib.reload(live_reload)
-    live_reload.__natal_loaded_mtime__ = _mtime
-live_reload.refresh(fresh=set(sys.modules) - _loaded_before)
+# На сервері (NATAL_SERVER=1) файли між перезапусками не змінюються, а перечитування модулів посеред роботи
+# інших відвідувачів могло б їм зашкодити, — там цього немає.
+if not store.server():
+    if getattr(live_reload, "__natal_loaded_mtime__", None) != os.path.getmtime(live_reload.__file__):
+        _mtime = os.path.getmtime(live_reload.__file__)
+        live_reload = importlib.reload(live_reload)
+        live_reload.__natal_loaded_mtime__ = _mtime
+    live_reload.refresh(fresh=set(sys.modules) - _loaded_before)
 from texts_transits import TIMELINE_NOTE  # noqa: E402  (після перечитування — свіжий текст)
 import texts_transits as TT  # noqa: E402
 import texts_solar as TS  # noqa: E402

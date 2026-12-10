@@ -487,7 +487,7 @@ def html_to_png(page, fmt="post", timeout=60):
         for n, browser in enumerate(browsers):
             for mode in ("--headless=new", "--headless"):
                 out = Path(tmp) / f"card{n}{mode[-3:]}.png"
-                command = [browser, mode, "--disable-gpu", "--no-first-run", "--disable-extensions",
+                command = [browser, mode, *report.browser_flags(),
                            "--hide-scrollbars", "--force-device-scale-factor=1", f"--window-size={w},{h}",
                            "--virtual-time-budget=6000", f"--user-data-dir={Path(tmp) / f'p{n}{mode[-3:]}'}",
                            f"--screenshot={out}", src.as_uri()]

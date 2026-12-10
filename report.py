@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import glyphs
 import portrait
 import transits
 import cards
+import store
 import why as W
 
 BROWSER_CANDIDATES = [
@@ -34,6 +36,18 @@ BROWSER_CANDIDATES = [
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ]
 BROWSER_COMMANDS = ["msedge", "chrome", "google-chrome", "chromium", "chromium-browser"]
+
+
+def browser_flags():
+    """Спільні параметри прихованого браузера для PDF і картинок. На Linux-сервері (контейнер) Chromium без
+    «--disable-dev-shm-usage» падає через малу спільну пам'ять, а без «--no-sandbox» часто не стартує:
+    у контейнері немає потрібних для пісочниці прав. Браузер відкриває лише сторінки, які склав сам сайт."""
+    flags = ["--disable-gpu", "--no-first-run", "--disable-extensions"]
+    if sys.platform.startswith("linux"):
+        flags.append("--disable-dev-shm-usage")
+        if store.server() or (hasattr(os, "geteuid") and os.geteuid() == 0):
+            flags.append("--no-sandbox")
+    return flags
 
 
 class PdfError(RuntimeError):
@@ -458,7 +472,7 @@ def html_to_pdf(html_text: str, timeout: int = 90) -> bytes:
             for mode in ("--headless=new", "--headless"):
                 attempt += 1
                 out, profile = Path(tmp) / f"report{attempt}.pdf", Path(tmp) / f"profile{attempt}"
-                command = [browser, mode, "--disable-gpu", "--no-first-run", "--disable-extensions",
+                command = [browser, mode, *browser_flags(),
                            "--no-pdf-header-footer", f"--user-data-dir={profile}",
                            f"--print-to-pdf={out}", src.as_uri()]
                 label = f"{Path(browser).stem} {mode}"

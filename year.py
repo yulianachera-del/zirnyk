@@ -156,8 +156,9 @@ def year_data(subject, day, city=None):
     """Усі пораховані дані року: соляр, періоди, розвороти, затемнення, дім Сонця по днях."""
     place = solar.place_of(subject, city)
     key = (subject.iso_formatted_utc_datetime, subject.lat, subject.lng, subject.houses_system_identifier, place, day)
-    if key in _cache:
-        return _cache[key]
+    hit = _cache.get(key)       # одним зверненням: на сервері інший відвідувач може саме очистити кеш
+    if hit is not None:
+        return hit
     sr, following = solar.returns_for(subject, day, city)
     start, end = solar.local_moment(sr), solar.local_moment(following)
     s0, s1 = start.date(), end.date()

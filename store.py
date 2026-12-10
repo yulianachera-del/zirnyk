@@ -17,8 +17,16 @@ NAMES = ("history", "calcs", "favorites", "settings")
 STATE = "_nc_store"          # у st.session_state: дані, ще не записані в браузер зміни, стан завантаження
 
 
+def server():
+    """Сайт на сервері (змінна NATAL_SERVER=1): дані в браузері відвідувачів, без автоперезавантаження модулів."""
+    return os.environ.get("NATAL_SERVER", "").strip().lower() in ("1", "true", "yes")
+
+
 def mode():
-    return "browser" if os.environ.get("NATAL_STORAGE", "").strip().lower() == "browser" else "files"
+    chosen = os.environ.get("NATAL_STORAGE", "").strip().lower()
+    if chosen in ("browser", "files"):
+        return chosen
+    return "browser" if server() else "files"
 
 
 def _state():
