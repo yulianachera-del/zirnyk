@@ -18,6 +18,7 @@ import glossary
 import sky_panel
 import sky_today
 import settings
+import store
 import live_reload
 # Змінені після запуску файли проєкту перечитуються самі — перезапускати застосунок не потрібно.
 import importlib  # noqa: E402
@@ -184,6 +185,8 @@ HOUSE_NOTES = {
     "Кампанус": "Ділить на рівні частини перший вертикал (коло через схід, зеніт і захід).",
 }
 # Налаштування (сторінка «Налаштування») і їхні типові значення; зберігаються в settings.json
+STORAGE_BLOCKED = ("Ваш браузер зараз не дозволяє сайту зберігати дані (наприклад, у приватному режимі). Карти й "
+                   "налаштування діятимуть, доки відкрита ця вкладка, а потім зникнуть.")
 CFG_DEFAULTS = {"cfg_hs": list(nc.HOUSE_SYSTEMS)[0], "cfg_major": True, "cfg_theme": list(chart_style.THEMES)[0],
                 "cfg_lang": list(chart_lang.LANGUAGES)[0], "cfg_short": False}
 CFG_ALLOWED = {"cfg_hs": list(nc.HOUSE_SYSTEMS), "cfg_theme": list(chart_style.THEMES),
@@ -724,6 +727,8 @@ def draw_settings(past):
     with st.container(key="nc_set_saved"):
         st.html('<p class="nc-set-title">Збережені карти</p><p class="nc-set-note">Зберігаються лише на цьому '
                 'пристрої. Видалену карту повернути можна, лише ввівши дані знову.</p>')
+        if not store.available():
+            st.warning(STORAGE_BLOCKED)
         if not past:
             st.caption("Поки немає жодної збереженої карти: карта зберігається, щойно ви її побудуєте.")
         for entry in past:
@@ -836,6 +841,10 @@ st.html(cards.CAL_SCRIPT, unsafe_allow_javascript=True)      # календар 
 # …і з усіма роками, дозволеними в цьому полі (у Streamlit — лише 20 навколо обраного)
 st.html(cards.YEARS_CSS)
 st.html(cards.years_script(CAL_YEARS), unsafe_allow_javascript=True)
+# Дані відвідувача (карти, розрахунки, «Обране», налаштування). На сайті (NATAL_STORAGE=browser) вони лежать у
+# браузері самої людини: поки їх не прочитано, далі сторінку не малюємо, інакше «Ваші карти» мигнули б порожніми.
+if not store.sync("top"):
+    st.stop()
 # Бічна панель (стрілка » угорі ліворуч) — «Небо сьогодні»: фаза Місяця, знаки, ваш день, календар Місяця
 # (sky_today) і календар ретроградності. «Думка дня» — плаваюча зірка вгорі праворуч (sky_today.thought_html).
 if "result" in st.session_state and st.session_state.get("notime_info"):
@@ -2381,3 +2390,6 @@ with main:
         if i < len(steps) - 1:
             nav.button(f"Далі: {nav_label(i + 1)} →", key="nav_next", type="primary", on_click=go,
                        args=(step_keys[i + 1],))
+
+# Зміни, зроблені під час цього оновлення сторінки, — одразу в браузер (на сайті; на комп'ютері нічого не робить).
+store.sync("end")

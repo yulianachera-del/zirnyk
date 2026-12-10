@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 
+import store
+
 LIMIT = 20
 FIELDS = ("name", "date", "time", "place_mode", "query", "coords", "place_label", "city_label")
 EXTRA = ("name_gen",)          # необов'язкове: ім'я в родовому відмінку («Олени») для текстів сумісності
@@ -27,7 +29,7 @@ TIME = "tz"          # необов'язкове: ручний пояс або �
 
 def load():
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(store.read("history", path()) or "")
         return [e for e in data if isinstance(e, dict) and all(k in e for k in FIELDS)]
     except (OSError, ValueError):
         return []
@@ -92,8 +94,7 @@ def update(entry_label, name=None, name_gen=None):
 
 def _save(entries):
     try:
-        path().parent.mkdir(parents=True, exist_ok=True)
-        path().write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+        store.write("history", path(), json.dumps(entries, ensure_ascii=False, indent=1))
     except OSError:
         pass
 
@@ -107,7 +108,7 @@ def remove(entry_label):
 
 def clear():
     try:
-        path().unlink()
+        store.delete("history", path())
     except OSError:
         pass
 

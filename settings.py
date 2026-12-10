@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 
+import store
+
 # ключ у сторінці → назва в файлі
 KEYS = {"cfg_hs": "house_system", "cfg_major": "major_only", "cfg_theme": "wheel_theme", "cfg_lang": "wheel_lang",
         "cfg_short": "short_default"}
@@ -22,7 +24,7 @@ def path():
 
 def load():
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(store.read("settings", path()) or "")
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -32,8 +34,7 @@ def save(values):
     """values — {ключ у сторінці: значення}; у файл пишуться лише відомі налаштування."""
     data = {name: values[key] for key, name in KEYS.items() if key in values}
     try:
-        path().parent.mkdir(parents=True, exist_ok=True)
-        path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        store.write("settings", path(), json.dumps(data, ensure_ascii=False, indent=1))
     except OSError:
         pass          # не вдалося записати — налаштування діють до кінця відкритої сторінки
 

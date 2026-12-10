@@ -19,6 +19,8 @@ import json
 import os
 from pathlib import Path
 
+import store
+
 KINDS = ("reading", "transits", "solar", "synastry", "progressions", "retro")     # прогресії й ретроградність — з 10.12.2026
 LIMIT = 200                 # на всі карти разом; найстаріші витісняються
 EXCERPT_WORDS = 40
@@ -34,7 +36,7 @@ def path():
 
 def load():
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(store.read("favorites", path()) or "")
         return [e for e in data if isinstance(e, dict) and e.get("kind") in KINDS and e.get("chart")
                 and e.get("uid") and isinstance(e.get("ctx", {}), dict)]
     except (OSError, ValueError, AttributeError):
@@ -43,8 +45,7 @@ def load():
 
 def _save(entries):
     try:
-        path().parent.mkdir(parents=True, exist_ok=True)
-        path().write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+        store.write("favorites", path(), json.dumps(entries, ensure_ascii=False, indent=1))
     except OSError:
         pass
 
@@ -151,6 +152,6 @@ def relabel(old_label, new_label, new_name=None):
 
 def clear():
     try:
-        path().unlink()
+        store.delete("favorites", path())
     except OSError:
         pass

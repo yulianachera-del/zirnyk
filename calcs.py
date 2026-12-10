@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 
+import store
+
 LIMIT = 30
 KINDS = ("transits", "synastry", "year")      # year — «Рік по місяцях» (06.12.2026)
 
@@ -24,7 +26,7 @@ def path():
 
 def load():
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(store.read("calcs", path()) or "")
         return [e for e in data if isinstance(e, dict) and e.get("kind") in KINDS and e.get("chart")]
     except (OSError, ValueError):
         return []
@@ -32,8 +34,7 @@ def load():
 
 def _save(entries):
     try:
-        path().parent.mkdir(parents=True, exist_ok=True)
-        path().write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+        store.write("calcs", path(), json.dumps(entries, ensure_ascii=False, indent=1))
     except OSError:
         pass
 
@@ -81,7 +82,7 @@ def relabel(old_label, new_label, new_name):
 
 def clear():
     try:
-        path().unlink()
+        store.delete("calcs", path())
     except OSError:
         pass
 
