@@ -16,9 +16,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+# Не збирати сайт із заглушками власника й пошти в політиці конфіденційності (legal.py)
+RUN python -c "import legal; legal.check()"
 RUN useradd --create-home zirnyk && chown -R zirnyk /app
 USER zirnyk
 
 EXPOSE 8501
 # PORT задає хостинг (Render, Railway, Fly.io тощо); без нього — 8501.
-CMD ["sh", "-c", "streamlit run app.py --server.port=${PORT:-8501} --server.address=0.0.0.0 --server.headless=true --server.fileWatcherType=none --browser.gatherUsageStats=false"]
+CMD ["sh", "-c", "streamlit run app.py --server.port=${PORT:-8501} --server.address=0.0.0.0 --server.headless=true --server.fileWatcherType=none --server.disconnectedSessionTTL=120 --browser.gatherUsageStats=false"]

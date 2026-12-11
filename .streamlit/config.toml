@@ -1,11 +1,68 @@
 # Оформлення застосунку: «Маршрут + Обсерваторія» (24.11.2026). Дві теми: темна — графіт і бурштин,
 # світла — теплий папір і теракота. Перемикач «Тема» вгорі сторінки.
-# Шрифти підвантажуються з Google Fonts; без інтернету застосунок працює зі стандартним шрифтом.
+# Шрифти IBM Plex лежать на самому сайті (static/fonts, ліцензія SIL OFL — static/fonts/OFL-LICENSE.txt), а не на
+# Google Fonts: так браузер відвідувача не передає свою IP-адресу Google (11.12.2026, політика конфіденційності).
 [theme]
 baseRadius = "0.6rem"
-font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
-headingFont = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
-codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+font = "IBM Plex Sans"
+headingFont = "IBM Plex Sans"
+codeFont = "IBM Plex Mono"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlex-sans-normal-cyrillic.woff2"
+weight = "100 700"
+style = "normal"
+unicodeRange = "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlex-sans-italic-cyrillic.woff2"
+weight = "100 700"
+style = "italic"
+unicodeRange = "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlex-mono-400-cyrillic.woff2"
+weight = "400"
+style = "normal"
+unicodeRange = "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlex-mono-500-cyrillic.woff2"
+weight = "500"
+style = "normal"
+unicodeRange = "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlex-sans-normal-latin.woff2"
+weight = "100 700"
+style = "normal"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlex-sans-italic-latin.woff2"
+weight = "100 700"
+style = "italic"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlex-mono-400-latin.woff2"
+weight = "400"
+style = "normal"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlex-mono-500-latin.woff2"
+weight = "500"
+style = "normal"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
 
 # Світла: теплий папір, теракотовий акцент
 [theme.light]
@@ -30,6 +87,10 @@ linkColor = "#f0b955"
 
 [theme.dark.sidebar]
 backgroundColor = "#12161c"
+
+[server]
+# Роздає файли з папки static (шрифти) за адресою app/static/…
+enableStaticServing = true
 
 [client]
 # Без англійської кнопки «Deploy» і меню розробника (оновити сторінку — F5)

@@ -19,6 +19,7 @@ import sky_panel
 import sky_today
 import settings
 import store
+import legal
 import live_reload
 # Змінені після запуску файли проєкту перечитуються самі — перезапускати застосунок не потрібно.
 import importlib  # noqa: E402
@@ -615,7 +616,20 @@ def show_glossary():
 def show_about():
     """«Про сайт і довідка» (пункт меню, 09.12.2026): що це за сайт, де що на сторінці, як читати, де дані."""
     st.markdown(site_menu.ABOUT_MD)
+    st.markdown(legal.contact_md())
     st.caption(TC.DISCLAIMER)
+
+
+@st.dialog(legal.PRIVACY_TITLE, width="large")
+def show_privacy():
+    """Політика конфіденційності (пункт меню, 11.12.2026)."""
+    st.markdown(legal.privacy_md())
+
+
+@st.dialog(legal.TERMS_TITLE, width="large")
+def show_terms():
+    """Умови користування (пункт меню, 11.12.2026)."""
+    st.markdown(legal.terms_md())
 
 
 def name_current_chart():
@@ -949,6 +963,12 @@ pages.button(site_menu.SETTINGS_LABEL, key="go_settings", type="primary" if view
 if pages.button(site_menu.ABOUT_LABEL, key="about_top", type="tertiary", icon=":material/info:",
                 help="Що це за сайт, де що на сторінці, як читати тлумачення, де зберігаються дані."):
     show_about()
+if pages.button(legal.PRIVACY_LABEL, key="privacy_top", type="tertiary", icon=":material/shield:",
+                help="Які дані вводите, де вони зберігаються й як їх видалити."):
+    show_privacy()
+if pages.button(legal.TERMS_LABEL, key="terms_top", type="tertiary", icon=":material/gavel:",
+                help="Що це за сайт, чого він не замінює, точність, відповідальність."):
+    show_terms()
 menu.html(site_menu.label_html(site_menu.SECTION_LOOK) + site_theme.switch_html(site, big=True)
           + f'<p class="nc-menu-note">{site_menu.THEME_NOTE}</p>', unsafe_allow_javascript=True)
 

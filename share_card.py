@@ -73,8 +73,27 @@ THEME_LABELS = {"dark": "Темні", "light": "Світлі"}
 UI_MAKE = "Зробити картинку"
 UI_MAKING = "Малюю картинку, це кілька секунд..."
 UI_DOWNLOAD = "⬇️ Завантажити картинку (PNG)"
-FONTS = ("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500"
-         "&family=IBM+Plex+Mono:wght@400;500&display=swap")
+FONT_DIR = Path(__file__).resolve().parent / "static" / "fonts"     # ті самі файли, що й на сайті (без Google Fonts)
+
+
+FONT_RANGES = {   # які символи в якому файлі (як у Google Fonts; ті самі — у .streamlit/config.toml)
+    "cyrillic": "U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116",
+    "latin": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,"
+             "U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+}
+
+
+def fonts_css():
+    """@font-face для IBM Plex із файлів сайту (file://): картинка не залежить від інтернету й сторонніх серверів."""
+    out = []
+    for path in sorted(FONT_DIR.glob("IBMPlex-*.woff2")):
+        kind, variant, subset = path.stem.split("-")[1:]
+        family = "IBM Plex Sans" if kind == "sans" else "IBM Plex Mono"
+        weight = "100 700" if kind == "sans" else variant
+        style = variant if kind == "sans" else "normal"
+        out.append(f"@font-face{{font-family:'{family}';src:url('{path.as_uri()}') format('woff2');"
+                   f"font-weight:{weight};font-style:{style};unicode-range:{FONT_RANGES[subset]}}}")
+    return "\n".join(out)
 
 # Стилізовані обриси зодіакальних сузір'їв (декоративні): точки 0–100 і з'єднання.
 ZODIAC = {
@@ -405,7 +424,7 @@ def card_html(subject, portrait, name="", fmt="post", theme="dark"):
         for n, (word, x, y, size, tilt) in enumerate(float_words(portrait["keywords"], zone_w, zone_h, wheel, story)))
     glow = "0 0 18px " + color + ("aa" if theme == "dark" else "66")
     css = f"""
-@import url('{FONTS}');
+{fonts_css()}
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:{w}px;height:{h}px;overflow:hidden}}
 body{{font-family:'IBM Plex Sans','Segoe UI',Arial,sans-serif;color:{p['ink']};
